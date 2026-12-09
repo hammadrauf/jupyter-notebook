@@ -1,0 +1,165 @@
+# This build intentionally skips Conda.
+#  Due to unavilability of Arch Linux ARM packages for SageMath (without Conda), this
+#  container is only supported on amd64. The arm64 build will still work,
+#  but it will not include SageMath.
+FROM --platform=$TARGETPLATFORM alpine:3.25 AS archrootfs
+
+ARG TARGETARCH
+
+# Build an Arch root filesystem that matches the target architecture.
+RUN set -eux; \
+		apk add --no-cache bash ca-certificates curl tar zstd; \
+		mkdir -p /rootfs /tmp/bootstrap; \
+		case "$TARGETARCH" in \
+			amd64) \
+				curl -fsSL -o /tmp/bootstrap/rootfs.tar.zst \
+					"https://geo.mirror.pkgbuild.com/iso/latest/archlinux-bootstrap-x86_64.tar.zst"; \
+				tar --use-compress-program=unzstd -xf /tmp/bootstrap/rootfs.tar.zst -C /tmp/bootstrap; \
+				rootdir="$(find /tmp/bootstrap -maxdepth 1 -type d -name 'root.*' | head -n 1)"; \
+				cp -a "$rootdir"/. /rootfs/; \
+				;; \
+			arm64) \
+				curl -fsSL -o /tmp/bootstrap/rootfs.tar.gz \
+					"https://de3.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"; \
+				tar -xzf /tmp/bootstrap/rootfs.tar.gz -C /rootfs; \
+				;; \
+			*) \
+				echo "Unsupported TARGETARCH: $TARGETARCH" >&2; \
+				exit 1; \
+				;; \
+		esac; \
+		rm -rf /tmp/bootstrap
+
+FROM scratch
+
+ARG TARGETARCH
+
+COPY --from=archrootfs /rootfs/ /
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# Install system libraries, command-line tools, and Python support packages.
+RUN set -eux; \
+		mkdir -p /etc/pacman.d; \
+		if [[ "$TARGETARCH" == "arm64" ]]; then \
+			printf '%s\n' 'Server = https://de3.mirror.archlinuxarm.org/$arch/$repo' > /etc/pacman.d/mirrorlist; \
+		else \
+			printf '%s\n' 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' > /etc/pacman.d/mirrorlist; \
+		fi; \
+		sed -i 's/^#\?DownloadUser.*/DownloadUser = root/' /etc/pacman.conf; \
+		pacman-key --init; \
+		if [[ "$TARGETARCH" == "arm64" ]]; then \
+			pacman-key --populate archlinuxarm || pacman-key --populate; \
+		else \
+			pacman-key --populate archlinux || pacman-key --populate; \
+		fi; \
+		pacman -Syu --noconfirm --disable-download-timeout --disable-sandbox; \
+		packages=( \
+			xorg-server-xvfb wget curl which octave gnuplot \
+			qt5-base qt5-svg python python-pip python-pyqt5 texinfo \
+			texlive-basic texlive-bin texlive-fontsrecommended texlive-luatex \
+			texlive-latexrecommended texlive-latexextra texlive-xetex texlive-plaingeneric \
+		); \
+		if [[ "$TARGETARCH" == "amd64" ]]; then \
+			packages+=(sagemath); \
+		else \
+			echo "SageMath is unavailable in Arch Linux ARM; skipping it on arm64." >&2; \
+		fi; \
+		for optional_pkg in inkscape; do \
+			if pacman -Si "$optional_pkg" >/dev/null 2>&1; then \
+				packages+=("$optional_pkg"); \
+			fi; \
+		done; \
+		pacman -S --noconfirm --disable-download-timeout --disable-sandbox --needed "${packages[@]}"; \
+		pacman -Scc --noconfirm
+
+ENV OCTAVE_EXECUTABLE=/usr/bin/octave
+ENV DISPLAY=:1
+ENV JUPYTER_TOKEN=
+ENV JUPYTER_BASE_URL=/
+ENV JUPYTER_ALLOW_ORIGIN='\d+\.\d+\.\d+\.\d+|localhost|127\.0\.0\.1'
+ENV JUPYTER_LISTEN_IP='0.0.0.0'
+ENV JUPYTER_ALLOW_REMOTE_ACCESS=1
+
+# Use an isolated venv for Jupyter and pip-installed Python packages.
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+ENV JUPYTER_PATH=/usr/share/jupyter:/opt/venv/share/jupyter
+RUN set -eux; \
+		python -m venv --system-site-packages "$VIRTUAL_ENV"; \
+		python -m pip install --upgrade pip; \
+		python -m pip install --upgrade \
+			jupyterlab notebook ipykernel pandas seaborn nbconvert octave_kernel "future>=0.18.3"; \
+		python -m ipykernel install --sys-prefix; \
+		jupyter notebook --version; \
+		jupyter lab --version
+
+ARG QUARTO_MIN_VERSION=1.11.9
+RUN set -eux; \
+		case "$TARGETARCH" in \
+			amd64) quarto_arch="amd64" ;; \
+			arm64) quarto_arch="arm64" ;; \
+			*) echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+		esac; \
+		latest_url="$(curl -fsSI -L -o /dev/null -w '%{url_effective}' https://github.com/quarto-dev/quarto-cli/releases/latest)"; \
+		quarto_tag="${latest_url##*/}"; \
+		quarto_version="${quarto_tag#v}"; \
+		if [[ ! "$quarto_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then \
+			echo "Could not determine the latest Quarto version from: $latest_url" >&2; \
+			exit 1; \
+		fi; \
+		IFS=. read -r quarto_major quarto_minor quarto_patch <<< "$quarto_version"; \
+		IFS=. read -r min_major min_minor min_patch <<< "$QUARTO_MIN_VERSION"; \
+		if (( quarto_major < min_major || \
+			(quarto_major == min_major && quarto_minor < min_minor) || \
+			(quarto_major == min_major && quarto_minor == min_minor && quarto_patch < min_patch) )); then \
+			echo "Latest Quarto ($quarto_version) is below required version $QUARTO_MIN_VERSION" >&2; \
+			exit 1; \
+		fi; \
+		mkdir -p /tmp/quarto; \
+		curl -fsSL "https://github.com/quarto-dev/quarto-cli/releases/download/v${quarto_version}/quarto-${quarto_version}-linux-${quarto_arch}.tar.gz" \
+			-o /tmp/quarto/quarto.tar.gz; \
+		tar -xzf /tmp/quarto/quarto.tar.gz -C /tmp/quarto; \
+		mv "/tmp/quarto/quarto-${quarto_version}" "/opt/quarto-${quarto_version}"; \
+		ln -s "/opt/quarto-${quarto_version}" /opt/quarto; \
+		ln -sf /opt/quarto/bin/quarto /usr/local/bin/quarto; \
+		printf '%s\n' '#!/bin/sh' 'exec /usr/local/bin/quarto pandoc "$@"' > /usr/local/bin/pandoc; \
+		chmod 0755 /usr/local/bin/pandoc; \
+		rm -rf /tmp/quarto; \
+		quarto --version; \
+		pandoc --version | head -n 1
+
+# Configure Jupyter, Octave, and Python kernel Help-menu links.
+RUN mkdir -p /root/.jupyter/nbconvert/templates/latex /root/.ipython/profile_default && \
+		echo "c.OctaveKernel.plot_settings = dict(backend='gnuplot')" > /root/.jupyter/octave_kernel_config.py && \
+		echo "c.NbConvertApp.export_format = 'latex'" > /root/.jupyter/jupyter_nbconvert_config.py && \
+		echo "c.NbConvertApp.template_file = 'basic'" >> /root/.jupyter/jupyter_nbconvert_config.py && \
+		echo "import os" > /root/.jupyter/jupyter_server_config.py && \
+		echo "c.IdentityProvider.token = os.environ.get('JUPYTER_TOKEN', '')" >> /root/.jupyter/jupyter_server_config.py && \
+		echo "c.NotebookApp.base_url = os.environ.get('JUPYTER_BASE_URL', '/')" >> /root/.jupyter/jupyter_server_config.py && \
+		echo "c.ServerApp.base_url = os.environ.get('JUPYTER_BASE_URL', '/')" >> /root/.jupyter/jupyter_server_config.py && \
+		echo "c.ServerApp.allow_origin = os.environ.get('JUPYTER_ALLOW_ORIGIN', '\\d+\\.\\d+\\.\\d+\\.\\d+|localhost|127\\.0\.0\.1')" >> /root/.jupyter/jupyter_server_config.py && \
+		echo "c.ServerApp.ip = os.environ.get('JUPYTER_LISTEN_IP', '0.0.0.0')" >> /root/.jupyter/jupyter_server_config.py && \
+		echo "c.ServerApp.allow_remote_access = bool(int(os.environ.get('JUPYTER_ALLOW_REMOTE_ACCESS', '1')))" >> /root/.jupyter/jupyter_server_config.py && \
+		printf '%s\n' \
+			"import sys" \
+			"c.IPythonKernel.help_links = [" \
+			"    {'text': 'Python Reference', 'url': 'https://docs.python.org/%i.%i' % sys.version_info[:2]}," \
+			"    {'text': 'IPython Reference', 'url': 'https://ipython.readthedocs.io/en/stable/'}," \
+			"    {'text': 'NumPy Reference', 'url': 'https://docs.scipy.org/doc/numpy/reference/'}," \
+			"    {'text': 'SciPy Reference', 'url': 'https://docs.scipy.org/doc/scipy/reference/'}," \
+			"    {'text': 'Matplotlib Reference', 'url': 'https://matplotlib.org/contents.html'}," \
+			"    {'text': 'SymPy Reference', 'url': 'https://docs.sympy.org/latest/index.html'}," \
+			"    {'text': 'pandas Reference', 'url': 'https://pandas.pydata.org/pandas-docs/stable/'}," \
+			"    {'text': 'Quarto-Jupyter Guide', 'url': 'https://quarto.org/docs/tools/jupyter-lab.html'}," \
+			"    {'text': 'Quarto Documentation', 'url': 'https://quarto.org/docs/guide/'}," \
+			"]" > /root/.ipython/profile_default/ipython_kernel_config.py && \
+		python -c "from traitlets.config.loader import PyFileConfigLoader; links = PyFileConfigLoader('ipython_kernel_config.py', path='/root/.ipython/profile_default').load_config()['IPythonKernel']['help_links']; assert any(link['text'] == 'Python Reference' for link in links); assert any(link['url'] == 'https://quarto.org/docs/tools/jupyter-lab.html' for link in links); assert any(link['url'] == 'https://quarto.org/docs/guide/' for link in links)" && \
+		quarto check jupyter
+
+WORKDIR /workspace
+VOLUME ["/workspace/notebooks"]
+EXPOSE 8888
+
+CMD Xvfb :1 -screen 0 1024x768x24 & \
+		jupyter lab --notebook-dir=/workspace/notebooks --ip=0.0.0.0 --no-browser --allow-root
