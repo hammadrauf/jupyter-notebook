@@ -73,6 +73,9 @@ Jupyter Server/Notebook Supports Token for security. A Token is a HexaDecimal nu
     ```
     podman run --name jupyter01 -d -p 8888:8888 -v C://Users//XXX//Source//jupyter-notebooks:/workspace/notebooks -e JUPYTER_TOKEN=yourtoken -e JUPYTER_BASE_URL=/jupyter quay.io/hammadrauf/jupyter-notebook
     ```
+    ```
+    podman run --name jupyter01 --pull always -d -p 8888:8888 -v /home/USERNAME/jupyter-notebooks:/workspace/notebooks docker.io/hammadrauf/jupyter-notebook:latest
+    ```
 
 Then open [http://localhost:8888](http://localhost:8888) in your browser and enter the token if prompted. Or start a *.ipynb jupyter notebook in VSCode.
 
