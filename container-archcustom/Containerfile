@@ -145,8 +145,15 @@ RUN mkdir -p /root/.jupyter/nbconvert/templates/latex /root/.ipython/profile_def
 		echo "c.ServerApp.ip = os.environ.get('JUPYTER_LISTEN_IP', '0.0.0.0')" >> /root/.jupyter/jupyter_server_config.py && \
 		echo "c.ServerApp.allow_remote_access = bool(int(os.environ.get('JUPYTER_ALLOW_REMOTE_ACCESS', '1')))" >> /root/.jupyter/jupyter_server_config.py && \
 		printf '%s\n' \
-			"from ipykernel.ipkernel import IPythonKernel" \
-			"c.IPythonKernel.help_links = IPythonKernel.class_traits()['help_links'].default_value + [" \
+			"import sys" \
+			"c.IPythonKernel.help_links = [" \
+			"    {'text': 'Python Reference', 'url': 'https://docs.python.org/%i.%i' % sys.version_info[:2]}," \
+			"    {'text': 'IPython Reference', 'url': 'https://ipython.readthedocs.io/en/stable/'}," \
+			"    {'text': 'NumPy Reference', 'url': 'https://docs.scipy.org/doc/numpy/reference/'}," \
+			"    {'text': 'SciPy Reference', 'url': 'https://docs.scipy.org/doc/scipy/reference/'}," \
+			"    {'text': 'Matplotlib Reference', 'url': 'https://matplotlib.org/contents.html'}," \
+			"    {'text': 'SymPy Reference', 'url': 'https://docs.sympy.org/latest/index.html'}," \
+			"    {'text': 'pandas Reference', 'url': 'https://pandas.pydata.org/pandas-docs/stable/'}," \
 			"    {'text': 'Quarto-Jupyter Guide', 'url': 'https://quarto.org/docs/tools/jupyter-lab.html'}," \
 			"    {'text': 'Quarto Documentation', 'url': 'https://quarto.org/docs/guide/'}," \
 			"]" > /root/.ipython/profile_default/ipython_kernel_config.py && \
