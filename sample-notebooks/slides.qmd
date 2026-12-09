@@ -1,0 +1,46 @@
+---
+title: "Iris measurements"
+author: "Jupyter + Quarto example"
+format: pptx
+jupyter: python3
+---
+
+# The data
+
+The Iris dataset contains measurements of three flower species.
+
+```{python}
+import plotly.express as px
+
+df = px.data.iris()
+df.head()
+```
+
+# Compare species
+
+Each point represents one flower. Colors identify the species.
+
+```{python}
+fig = px.scatter(
+    df,
+    x="sepal_width",
+    y="sepal_length",
+    color="species",
+    title="Iris measurements",
+    labels={
+        "sepal_width": "Sepal width (cm)",
+        "sepal_length": "Sepal length (cm)",
+        "species": "Species",
+    },
+)
+fig.show()
+```
+
+# Summary
+
+```{python}
+df.groupby("species", as_index=False).agg(
+    mean_sepal_length=("sepal_length", "mean"),
+    mean_sepal_width=("sepal_width", "mean"),
+).round(2)
+```

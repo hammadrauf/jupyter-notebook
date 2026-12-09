@@ -1,0 +1,17 @@
+project:
+  type: book
+
+book:
+  title: "A Notebook Book"
+  author: "Jupyter + Quarto example"
+  chapters:
+    - index.qmd
+    - chapters/01-introduction.ipynb
+    - chapters/02-analysis.ipynb
+
+format:
+  pdf:
+    documentclass: book
+    toc: true
+    number-sections: true
+    pdf-engine: xelatex

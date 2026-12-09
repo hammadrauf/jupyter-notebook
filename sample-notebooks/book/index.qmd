@@ -1,0 +1,9 @@
+# About this book
+
+This short book demonstrates how a Quarto book can combine explanatory text
+with executable Jupyter notebook chapters. Quarto runs the notebooks and
+produces a typeset PDF.
+
+The following chapters introduce a small dataset and summarize it using only
+the Python standard library, so the book does not require additional Python
+packages.
