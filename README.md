@@ -91,3 +91,15 @@ There are 5 sample Jupyter Notebooks (*.ipynb) files included. Place them in you
 When using Latex in your notebooks, that may eventually be converted to PDF files, make sure to use strict Latex syntax. The Latex to PDF converter used in this Container (nbconvert with xelatex) is particularly sensitive to extra 'Space' characters.
   
 If you encounter error when converting a notebook to PDF make sure the Latex expressions you may have used in that notebook do not use unnecessary Spaces.
+
+
+## Version 2.1.0
+
+## Using Quarto with Jupyter-notebook
+- Since version 2.1.0, Quarto is also packaged in the container image.
+- Quarto can be used to generate PDF, HTML, Blogs, Interactive Web Pages, Presentation Slides, etc. from your Jupyter Notebooks-Labs. 
+- It can be used in the container terminal (Command line).
+- When a Python notebook is active, its Help menu includes links to the Quarto guides.
+
+- [Quarto with Jupyter](https://quarto.org/docs/tools/jupyter-lab.html)
+- [Quarto documentation](https://quarto.org/docs/guide/)
